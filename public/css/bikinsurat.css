@@ -2916,6 +2916,8 @@ textarea:focus-visible {
 .form-mode-toggle button{border:1px solid var(--line-strong);background:#fff;color:var(--espresso);padding:10px 14px;border-radius:999px;font-weight:600;cursor:pointer}
 .form-mode-toggle button.active,.form-mode-toggle button:hover{background:var(--espresso);color:#fff;border-color:var(--espresso)}
 .input-tab-panel[hidden]{display:none!important}
+.voice-help{margin:8px 0;color:#6E5D56;font-size:.86rem;line-height:1.55}
+#voiceStatus.voice-status-error{display:block;white-space:normal;background:#FAF7F4;color:#3E2723;border:1px solid #8D5B4C;padding:8px 11px;line-height:1.5}
 .assistant-box{background:var(--cream-soft);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0 16px}
 .ocr-preview{min-height:120px;border:1px dashed var(--line-strong);border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;padding:10px;overflow:hidden}
 .chatbot-widget{position:fixed;right:20px;bottom:20px;z-index:1200}

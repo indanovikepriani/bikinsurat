@@ -20,6 +20,7 @@
   var previewStatus = document.getElementById('previewStatus');
   var engineBadge = document.getElementById('engineBadge');
   var toneStyle = document.getElementById('toneStyle');
+  var lastFocusedFormField = null;
 
   var state = {
     templateId: templateIdInput.value || (templates[0] && templates[0].id),
@@ -85,10 +86,23 @@
     var dateInput=dynamicFields.querySelector('input[type="date"]'); if(dateInput && !dateInput.value) dateInput.value=new Date().toISOString().slice(0,10);
     // track active field
     [].slice.call(dynamicFields.querySelectorAll('[data-dynamic]')).forEach(function(el){
-      el.addEventListener('focus', function(){ activeFieldSelect.value=el.name; });
+      var rememberVoiceTarget=function(){ if(el.matches('textarea, input[type="text"], input[type="email"]')){ lastFocusedFormField=el; activeFieldSelect.value=el.name; } };
+      el.addEventListener('focus', rememberVoiceTarget);
+      el.addEventListener('click', rememberVoiceTarget);
       el.addEventListener('input', function(){ state.formData[el.name]=el.value; persistState(); });
     });
     applyFormData();
+    var lastStillPresent=lastFocusedFormField && dynamicFields.contains(lastFocusedFormField);
+    if(lastStillPresent) activeFieldSelect.value=lastFocusedFormField.name;
+    else {
+      var textFields=[].slice.call(dynamicFields.querySelectorAll('textarea[data-dynamic], input[data-dynamic][type="text"], input[data-dynamic][type="email"]'));
+      var relevantNames=/keperluan|isi|catatan|deskripsi|alasan|tujuan|keterangan|maksud/i;
+      lastFocusedFormField=textFields.find(function(el){
+        var label=form.querySelector('label[for="'+CSS.escape(el.id)+'"]');
+        return relevantNames.test([el.name, el.placeholder, label?label.textContent:''].join(' '));
+      }) || textFields[0] || null;
+      if(lastFocusedFormField) activeFieldSelect.value=lastFocusedFormField.name;
+    }
   }
 
   function selectTemplate(id, opts){
@@ -128,25 +142,82 @@
     });
   });
 
-  function getActiveField(){ var n=activeFieldSelect.value; if(!n) return null; return dynamicFields.querySelector('[data-dynamic][name="'+CSS.escape(n)+'"]'); }
+  function getActiveField(){
+    var n=activeFieldSelect.value;
+    var fields=[].slice.call(dynamicFields.querySelectorAll('[data-dynamic]'));
+    var selected=fields.find(function(el){ return el.name===n; });
+    if(selected) return selected;
+    if(lastFocusedFormField && dynamicFields.contains(lastFocusedFormField)) return lastFocusedFormField;
+    var firstTextField=dynamicFields.querySelector('textarea[data-dynamic], input[data-dynamic][type="text"], input[data-dynamic][type="email"]');
+    if(firstTextField) activeFieldSelect.value=firstTextField.name;
+    return firstTextField;
+  }
 
   // Voice
   var voiceStart=document.getElementById('voiceStartBtn'), voiceStop=document.getElementById('voiceStopBtn'), voiceStatus=document.getElementById('voiceStatus'), voiceTranscript=document.getElementById('voiceTranscript'), voiceApply=document.getElementById('voiceApplyBtn');
+  var voiceTargetField=null, voiceRecording=false;
+  function setVoiceStatus(message, isError){
+    if(!voiceStatus) return;
+    voiceStatus.textContent=message;
+    voiceStatus.classList.toggle('voice-status-error', !!isError);
+    voiceStatus.setAttribute('role', isError?'alert':'status');
+    voiceStatus.setAttribute('aria-live', isError?'assertive':'polite');
+  }
+  function writeVoiceText(text){
+    if(!voiceTargetField) return;
+    var spoken=(text||'').trim();
+    voiceTargetField.value=spoken;
+    state.formData[voiceTargetField.name]=voiceTargetField.value;
+    voiceTargetField.dispatchEvent(new Event('input', {bubbles:true}));
+    persistState();
+  }
+  function voiceFieldLabel(field){
+    if(!field) return 'kolom terpilih';
+    var label=form.querySelector('label[for="'+CSS.escape(field.id)+'"]');
+    return label?label.textContent.replace(/\s*\(opsional\)/i,'').replace(/\s*\*/g,'').trim():field.name;
+  }
+  function finishVoice(message, isError){
+    voiceRecording=false;
+    if(voiceStart) voiceStart.disabled=false;
+    if(voiceStop) voiceStop.disabled=true;
+    setVoiceStatus(message, isError);
+  }
   if(voiceStart) voiceStart.addEventListener('click', function(){
-    if(!voiceService.isSupported()){ voiceStatus.textContent='Browser tidak mendukung'; toast('Browser tidak mendukung SpeechRecognition. Silakan ketik manual.', 'error'); return; }
-    voiceStatus.textContent='Sedang merekam...'; voiceStart.disabled=true; voiceStop.disabled=false;
-    voiceService.start(function(text){ voiceTranscript.value=text; }, function(final){ voiceTranscript.value=final||voiceTranscript.value; voiceStatus.textContent='Rekaman selesai'; voiceStart.disabled=false; voiceStop.disabled=true; state.voiceTranscript=voiceTranscript.value; }, function(err){ voiceStatus.textContent='Gagal'; toast(err,'error'); voiceStart.disabled=false; voiceStop.disabled=true; });
-  });
-  if(voiceStop) voiceStop.addEventListener('click', function(){ voiceService.stop(); voiceStatus.textContent='Menghentikan...'; });
-  if(voiceApply) voiceApply.addEventListener('click', function(){
-    collectFormData(); var txt=(voiceTranscript.value||'').trim(); if(!txt){ toast('Belum ada transkrip suara.', 'error'); return; }
     var field=getActiveField();
-    if(field){ field.value = (field.value? field.value + ' ' : '') + txt; state.formData[field.name]=field.value; persistState(); toast('Transkrip dimasukkan ke field '+field.name+'.', 'success'); }
-    else { // simple heuristic fill
-      var lower=txt.toLowerCase(); var mName=txt.match(/nama saya\s+([^,\.]+)/i); if(mName) setFieldByNames(['nama','nama_pengirim','nama_pemohon'], mName[1].trim());
-      if(lower.indexOf('nik')>-1){ var nik=txt.match(/nik\s*(\d{8,20})/i); if(nik) setFieldByNames(['nik'], nik[1]); }
-      toast('Transkrip disimpan. Pilih field aktif untuk memasukkan secara tepat.', 'info');
+    if(!field){ setVoiceStatus('Tidak ada kolom teks yang dapat diisi. Pilih template surat terlebih dahulu.', true); toast('Pilih template surat terlebih dahulu.', 'error'); return; }
+    voiceTargetField=field;
+    // Setiap sesi dimulai dari keadaan kosong agar transkrip lama tidak terbawa.
+    voiceTranscript.value='';
+    state.voiceTranscript='';
+    if(!voiceService.isSupported()){
+      var unsupported='Browser ini tidak mendukung pengenalan suara. Silakan isi field secara manual atau gunakan browser yang mendukung.';
+      finishVoice(unsupported, true); toast(unsupported, 'error'); return;
     }
+    voiceRecording=true;
+    setVoiceStatus('Sedang merekam dalam Bahasa Indonesia…', false);
+    voiceStart.disabled=true; voiceStop.disabled=false;
+    voiceService.start(function(text){
+      voiceTranscript.value=text;
+      writeVoiceText(text);
+      setVoiceStatus('Teks masuk ke kolom “'+voiceFieldLabel(voiceTargetField)+'”. Sedang merekam; kolom bisa diedit langsung.', false);
+    }, function(final){
+      if(final){ voiceTranscript.value=final; writeVoiceText(final); }
+      state.voiceTranscript=voiceTranscript.value;
+      finishVoice(voiceTranscript.value.trim()?'Transkrip berhasil masuk ke kolom “'+voiceFieldLabel(voiceTargetField)+'”. Anda dapat mengeditnya sebelum menyusun surat.':'Rekaman selesai, tetapi transkrip kosong. Coba rekam lagi atau isi kolom secara manual.', !voiceTranscript.value.trim());
+    }, function(err){
+      finishVoice(err, true); toast(err,'error');
+    });
+  });
+  if(voiceStop) voiceStop.addEventListener('click', function(){ if(voiceRecording){ setVoiceStatus('Menyelesaikan rekaman…', false); voiceService.stop(); } });
+  if(voiceApply) voiceApply.addEventListener('click', function(){
+    var txt=(voiceTranscript.value||'').trim();
+    if(!txt){ toast('Belum ada transkrip untuk diterapkan.', 'error'); return; }
+    var field=getActiveField();
+    if(!field){ setVoiceStatus('Pilih Field Aktif sebelum menerapkan transkrip.', true); return; }
+    if(field!==voiceTargetField) voiceTargetField=field;
+    writeVoiceText(txt);
+    setVoiceStatus('Transkrip diterapkan. Field tetap bisa diedit secara manual.', false);
+    toast('Transkrip dimasukkan ke field '+field.name+'.', 'success');
   });
   function setFieldByNames(names,val){ for(var i=0;i<names.length;i++){ var el=dynamicFields.querySelector('[data-dynamic][name="'+names[i]+'"]'); if(el){ el.value=val; state.formData[names[i]]=val; persistState(); return true; } } return false; }
 

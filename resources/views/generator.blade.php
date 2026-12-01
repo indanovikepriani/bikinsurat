@@ -62,7 +62,7 @@
 
           <div class="form-row">
             <div class="form-field"><label for="toneStyle">Gaya Bahasa</label><select id="toneStyle" name="tone_style"><option value="formal">Formal</option><option value="modern">Modern</option><option value="inggris">Bahasa Inggris</option></select></div>
-            <div class="form-field"><label for="activeFieldSelect">Field Aktif (untuk suara/OCR)</label><select id="activeFieldSelect"><option value="">Pilih field...</option></select></div>
+            <div class="form-field"><label for="activeFieldSelect">Kolom Tujuan Suara / OCR</label><select id="activeFieldSelect"><option value="">Otomatis: kolom terakhir / kolom pertama</option></select></div>
           </div>
 
           <div class="input-tab-panel" data-panel="voice" hidden>
@@ -70,12 +70,13 @@
               <strong>Voice-to-Text Inklusif</strong>
               <p class="muted">Tekan Rekam, ucapkan data dengan jelas. Contoh: "Nama saya Budi Santoso, alamat Perumahan Taman Baloi, RT 003 RW 005, Batam."</p>
               <div class="preview-actions" style="margin-top:10px;">
-                <button type="button" class="btn btn-gold btn-sm" id="voiceStartBtn">Rekam Suara</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="voiceStopBtn" disabled>Berhenti</button>
-                <span class="badge" id="voiceStatus">Siap merekam</span>
+                <button type="button" class="btn btn-gold btn-sm" id="voiceStartBtn">Mulai Merekam</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="voiceStopBtn" disabled>Selesai Merekam</button>
+                <span class="badge" id="voiceStatus" role="status" aria-live="polite">Siap merekam</span>
               </div>
-              <div class="form-field" style="margin-top:10px;"><label for="voiceTranscript">Hasil Transkrip</label><textarea id="voiceTranscript" rows="4" placeholder="Transkrip suara akan tampil di sini..."></textarea></div>
-              <button type="button" class="btn btn-espresso btn-sm" id="voiceApplyBtn">Masukkan ke Field Aktif</button>
+              <p class="voice-help">Hasil suara otomatis mengganti isi kolom tujuan di atas. Target mengikuti kolom terakhir yang Anda klik/fokus; jika belum ada, sistem memilih kolom isi atau kolom teks pertama. Pastikan izin mikrofon aktif; fitur ini memerlukan koneksi HTTPS.</p>
+              <div class="form-field" style="margin-top:10px;"><label for="voiceTranscript">Hasil Transkrip (dapat diedit)</label><textarea id="voiceTranscript" rows="4" placeholder="Transkrip suara akan tampil di sini..."></textarea></div>
+              <button type="button" class="btn btn-espresso btn-sm" id="voiceApplyBtn">Terapkan Transkrip yang Diedit</button>
             </div>
           </div>
 
