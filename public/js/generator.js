@@ -13,7 +13,6 @@
   var templateSearch = document.getElementById('generatorTemplateSearch');
   var templateIdInput = document.getElementById('templateId');
   var dynamicFields = document.getElementById('dynamicFormFields');
-  var activeFieldSelect = document.getElementById('activeFieldSelect');
   var generateBtn = document.getElementById('generateBtn');
   var paperPreview = document.getElementById('paperPreview');
   var previewActions = document.getElementById('previewActions');
@@ -71,37 +70,41 @@
   function fieldHtml(field){
     var name=esc(field.name||''); var label=esc(field.label||name); var type=field.type||'text'; var req=field.required?'required':''; var reqMark=field.required?' <span class="muted">*</span>':' <span class="muted">(opsional)</span>';
     var ph=esc(field.placeholder||''); var val=esc(state.formData[field.name]!=null?state.formData[field.name]:(field.default||''));
-    if(type==='textarea') return '<div class="form-field"><label for="f_'+name+'">'+label+reqMark+'</label><textarea id="f_'+name+'" name="'+name+'" data-dynamic="1" placeholder="'+ph+'" '+req+'>'+val+'</textarea></div>';
-    if(type==='select'){ var opts=(field.options||[]).map(function(o){ var opt=typeof o==='string'?{value:o,label:o}:o; var sel=String(opt.value)===String(state.formData[field.name]||'')?' selected':''; return '<option value="'+esc(opt.value)+'"'+sel+'>'+esc(opt.label||opt.value)+'</option>'; }).join(''); return '<div class="form-field"><label for="f_'+name+'">'+label+reqMark+'</label><select id="f_'+name+'" name="'+name+'" data-dynamic="1" '+req+'><option value="">Pilih...</option>'+opts+'</select></div>'; }
+    var voiceButton='<button type="button" class="field-voice-button" data-voice-field="'+name+'" aria-label="Rekam untuk kolom '+label+'" title="Rekam untuk '+label+'"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"></path></svg></button>';
+    var hasVoiceButton=type==='textarea'||type==='select'||type==='text'||type==='email';
+    var header='<div class="field-label-row"><label for="f_'+name+'">'+label+reqMark+'</label>'+(hasVoiceButton?voiceButton:'')+'</div>';
+    if(type==='textarea') return '<div class="form-field">'+header+'<textarea id="f_'+name+'" name="'+name+'" data-dynamic="1" placeholder="'+ph+'" '+req+'>'+val+'</textarea></div>';
+    if(type==='select'){ var opts=(field.options||[]).map(function(o){ var opt=typeof o==='string'?{value:o,label:o}:o; var sel=String(opt.value)===String(state.formData[field.name]||'')?' selected':''; return '<option value="'+esc(opt.value)+'"'+sel+'>'+esc(opt.label||opt.value)+'</option>'; }).join(''); return '<div class="form-field">'+header+'<select id="f_'+name+'" name="'+name+'" data-dynamic="1" '+req+'><option value="">Pilih...</option>'+opts+'</select></div>'; }
     var it=['text','date','email','number'].indexOf(type)!==-1?type:'text';
-    return '<div class="form-field"><label for="f_'+name+'">'+label+reqMark+'</label><input id="f_'+name+'" type="'+it+'" name="'+name+'" data-dynamic="1" placeholder="'+ph+'" value="'+val+'" '+req+'></div>';
+    if(!hasVoiceButton) header='<div class="field-label-row"><label for="f_'+name+'">'+label+reqMark+'</label></div>';
+    return '<div class="form-field">'+header+'<input id="f_'+name+'" type="'+it+'" name="'+name+'" data-dynamic="1" placeholder="'+ph+'" value="'+val+'" '+req+'></div>';
   }
 
   function renderDynamicFields(){
     var tpl=currentTpl(); var fields=(tpl&&tpl.form_schema&&tpl.form_schema.fields)||[];
     if(!fields.length){ dynamicFields.innerHTML='<p class="muted">Skema form belum tersedia.</p>'; return; }
     dynamicFields.innerHTML=fields.map(fieldHtml).join('');
-    // fill active field select
-    activeFieldSelect.innerHTML='<option value="">Pilih field...</option>'+fields.map(function(f){ return '<option value="'+esc(f.name)+'">'+esc(f.label||f.name)+'</option>'; }).join('');
     var dateInput=dynamicFields.querySelector('input[type="date"]'); if(dateInput && !dateInput.value) dateInput.value=new Date().toISOString().slice(0,10);
     // track active field
     [].slice.call(dynamicFields.querySelectorAll('[data-dynamic]')).forEach(function(el){
-      var rememberVoiceTarget=function(){ if(el.matches('textarea, input[type="text"], input[type="email"]')){ lastFocusedFormField=el; activeFieldSelect.value=el.name; } };
+      var rememberVoiceTarget=function(){ if(el.matches('textarea, input[type="text"], input[type="email"], select')) handleVoiceTargetInteraction(el); };
       el.addEventListener('focus', rememberVoiceTarget);
       el.addEventListener('click', rememberVoiceTarget);
       el.addEventListener('input', function(){ state.formData[el.name]=el.value; persistState(); });
+      el.addEventListener('change', function(){ state.formData[el.name]=el.value; persistState(); });
+    });
+    [].slice.call(dynamicFields.querySelectorAll('[data-voice-field]')).forEach(function(button){
+      button.addEventListener('click', function(){ startVoiceForField(dynamicFields.querySelector('[data-dynamic][name="'+CSS.escape(button.getAttribute('data-voice-field'))+'"]'), button); });
     });
     applyFormData();
     var lastStillPresent=lastFocusedFormField && dynamicFields.contains(lastFocusedFormField);
-    if(lastStillPresent) activeFieldSelect.value=lastFocusedFormField.name;
-    else {
-      var textFields=[].slice.call(dynamicFields.querySelectorAll('textarea[data-dynamic], input[data-dynamic][type="text"], input[data-dynamic][type="email"]'));
+    if(!lastStillPresent) {
+      var textFields=[].slice.call(dynamicFields.querySelectorAll('textarea[data-dynamic], input[data-dynamic][type="text"], input[data-dynamic][type="email"], select[data-dynamic]'));
       var relevantNames=/keperluan|isi|catatan|deskripsi|alasan|tujuan|keterangan|maksud/i;
       lastFocusedFormField=textFields.find(function(el){
         var label=form.querySelector('label[for="'+CSS.escape(el.id)+'"]');
         return relevantNames.test([el.name, el.placeholder, label?label.textContent:''].join(' '));
       }) || textFields[0] || null;
-      if(lastFocusedFormField) activeFieldSelect.value=lastFocusedFormField.name;
     }
   }
 
@@ -142,85 +145,114 @@
     });
   });
 
-  function getActiveField(){
-    var n=activeFieldSelect.value;
-    var fields=[].slice.call(dynamicFields.querySelectorAll('[data-dynamic]'));
-    var selected=fields.find(function(el){ return el.name===n; });
-    if(selected) return selected;
-    if(lastFocusedFormField && dynamicFields.contains(lastFocusedFormField)) return lastFocusedFormField;
-    var firstTextField=dynamicFields.querySelector('textarea[data-dynamic], input[data-dynamic][type="text"], input[data-dynamic][type="email"]');
-    if(firstTextField) activeFieldSelect.value=firstTextField.name;
-    return firstTextField;
-  }
-
   // Voice
-  var voiceStart=document.getElementById('voiceStartBtn'), voiceStop=document.getElementById('voiceStopBtn'), voiceStatus=document.getElementById('voiceStatus'), voiceTranscript=document.getElementById('voiceTranscript'), voiceApply=document.getElementById('voiceApplyBtn');
-  var voiceTargetField=null, voiceRecording=false;
+  var voiceStatus=document.getElementById('voiceStatus');
+  var voiceTargetField=null, voiceActiveButton=null, voiceRecording=false, voiceTransferPending=false, voiceLastApplied=false, voiceStatusTimer=null;
   function setVoiceStatus(message, isError){
     if(!voiceStatus) return;
+    if(voiceStatusTimer){ window.clearTimeout(voiceStatusTimer); voiceStatusTimer=null; }
     voiceStatus.textContent=message;
     voiceStatus.classList.toggle('voice-status-error', !!isError);
     voiceStatus.setAttribute('role', isError?'alert':'status');
     voiceStatus.setAttribute('aria-live', isError?'assertive':'polite');
-  }
-  function writeVoiceText(text){
-    if(!voiceTargetField) return;
-    var spoken=(text||'').trim();
-    voiceTargetField.value=spoken;
-    state.formData[voiceTargetField.name]=voiceTargetField.value;
-    voiceTargetField.dispatchEvent(new Event('input', {bubbles:true}));
-    persistState();
+    voiceStatus.hidden=!message;
   }
   function voiceFieldLabel(field){
     if(!field) return 'kolom terpilih';
     var label=form.querySelector('label[for="'+CSS.escape(field.id)+'"]');
     return label?label.textContent.replace(/\s*\(opsional\)/i,'').replace(/\s*\*/g,'').trim():field.name;
   }
+  function voiceMicForField(field){
+    return field?dynamicFields.querySelector('[data-voice-field="'+CSS.escape(field.name)+'"]'):null;
+  }
+  function setVoiceTarget(field, button){
+    if(voiceActiveButton && voiceActiveButton!==button) voiceActiveButton.classList.remove('recording');
+    voiceTargetField=field;
+    voiceActiveButton=button||voiceMicForField(field);
+    if(voiceActiveButton) voiceActiveButton.classList.toggle('recording', voiceRecording);
+  }
+  function writeVoiceText(field, text){
+    if(!field) return false;
+    var spoken=(text||'').trim();
+    if(!spoken) return false;
+    if(field.tagName==='SELECT'){
+      var normalized=spoken.toLocaleLowerCase('id-ID').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+      var options=[].slice.call(field.options).filter(function(option){ return option.value!==''; });
+      var match=options.find(function(option){
+        var label=(option.textContent||'').toLocaleLowerCase('id-ID').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+        var value=String(option.value).toLocaleLowerCase('id-ID').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+        return normalized===label||normalized===value||normalized.endsWith(' '+label)||normalized.endsWith(' '+value);
+      });
+      if(!match){
+        setVoiceStatus('Ucapan tidak cocok dengan pilihan kolom '+voiceFieldLabel(field)+'. Ucapkan salah satu opsi.', true);
+        return false;
+      }
+      field.value=match.value;
+    } else field.value=spoken;
+    state.formData[field.name]=field.value;
+    field.dispatchEvent(new Event('input', {bubbles:true}));
+    field.dispatchEvent(new Event('change', {bubbles:true}));
+    persistState();
+    return true;
+  }
+  function handleVoiceTargetInteraction(field){
+    if(!field) return;
+    lastFocusedFormField=field;
+    if(voiceRecording && field!==voiceTargetField){
+      setVoiceTarget(field, voiceMicForField(field));
+      var movedDuringRecording=!state.voiceTranscript||writeVoiceText(field,state.voiceTranscript);
+      voiceTransferPending=!!state.voiceTranscript&&movedDuringRecording;
+      if(movedDuringRecording) setVoiceStatus('Merekam · '+voiceFieldLabel(field), false);
+    } else if(!voiceRecording && voiceTransferPending && state.voiceTranscript && field!==voiceTargetField){
+      setVoiceTarget(field, voiceMicForField(field));
+      if(writeVoiceText(field,state.voiceTranscript)){
+        voiceTransferPending=false;
+        setVoiceStatus('Transkrip dipindahkan ke kolom '+voiceFieldLabel(field)+'.', false);
+        if(voiceStatusTimer) window.clearTimeout(voiceStatusTimer);
+        voiceStatusTimer=window.setTimeout(function(){ voiceStatus.hidden=true; }, 3000);
+      }
+    }
+  }
   function finishVoice(message, isError){
     voiceRecording=false;
-    if(voiceStart) voiceStart.disabled=false;
-    if(voiceStop) voiceStop.disabled=true;
+    if(voiceActiveButton){ voiceActiveButton.classList.remove('recording'); voiceActiveButton.setAttribute('aria-label','Rekam untuk kolom '+voiceFieldLabel(voiceTargetField)); }
     setVoiceStatus(message, isError);
+    if(!isError){ voiceStatusTimer=window.setTimeout(function(){ voiceStatus.hidden=true; }, 3000); }
   }
-  if(voiceStart) voiceStart.addEventListener('click', function(){
-    var field=getActiveField();
-    if(!field){ setVoiceStatus('Tidak ada kolom teks yang dapat diisi. Pilih template surat terlebih dahulu.', true); toast('Pilih template surat terlebih dahulu.', 'error'); return; }
-    voiceTargetField=field;
-    // Setiap sesi dimulai dari keadaan kosong agar transkrip lama tidak terbawa.
-    voiceTranscript.value='';
-    state.voiceTranscript='';
+  function startVoiceForField(field, button){
+    if(!field){ setVoiceStatus('Kolom ini tidak tersedia untuk perekaman.', true); return; }
+    if(voiceRecording){
+      if(field===voiceTargetField && button===voiceActiveButton){ setVoiceStatus('Menghentikan rekaman…', false); voiceService.stop(); return; }
+      setVoiceTarget(field,button);
+      var movedDuringRecording=!state.voiceTranscript||writeVoiceText(field,state.voiceTranscript);
+      voiceTransferPending=!!state.voiceTranscript&&movedDuringRecording;
+      if(movedDuringRecording) setVoiceStatus('Merekam · '+voiceFieldLabel(field), false);
+      return;
+    }
     if(!voiceService.isSupported()){
       var unsupported='Browser ini tidak mendukung pengenalan suara. Silakan isi field secara manual atau gunakan browser yang mendukung.';
-      finishVoice(unsupported, true); toast(unsupported, 'error'); return;
+      setVoiceTarget(field,button); setVoiceStatus(unsupported, true); toast(unsupported, 'error'); return;
     }
+    setVoiceTarget(field,button);
+    state.voiceTranscript='';
+    voiceTransferPending=false;
+    voiceLastApplied=false;
     voiceRecording=true;
-    setVoiceStatus('Sedang merekam dalam Bahasa Indonesia…', false);
-    voiceStart.disabled=true; voiceStop.disabled=false;
+    if(voiceActiveButton){ voiceActiveButton.classList.add('recording'); voiceActiveButton.setAttribute('aria-label','Selesai merekam kolom '+voiceFieldLabel(field)); }
+    setVoiceStatus('Merekam · '+voiceFieldLabel(field), false);
     voiceService.start(function(text){
-      voiceTranscript.value=text;
-      writeVoiceText(text);
-      setVoiceStatus('Teks masuk ke kolom “'+voiceFieldLabel(voiceTargetField)+'”. Sedang merekam; kolom bisa diedit langsung.', false);
+      state.voiceTranscript=text;
+      voiceTransferPending=!!text;
+      voiceLastApplied=writeVoiceText(voiceTargetField,text);
+      if(voiceLastApplied) setVoiceStatus('Merekam · '+voiceFieldLabel(voiceTargetField), false);
     }, function(final){
-      if(final){ voiceTranscript.value=final; writeVoiceText(final); }
-      state.voiceTranscript=voiceTranscript.value;
-      finishVoice(voiceTranscript.value.trim()?'Transkrip berhasil masuk ke kolom “'+voiceFieldLabel(voiceTargetField)+'”. Anda dapat mengeditnya sebelum menyusun surat.':'Rekaman selesai, tetapi transkrip kosong. Coba rekam lagi atau isi kolom secara manual.', !voiceTranscript.value.trim());
+      if(final){ state.voiceTranscript=final; voiceLastApplied=writeVoiceText(voiceTargetField,final); voiceTransferPending=voiceLastApplied; }
+      var success=!!state.voiceTranscript && voiceLastApplied;
+      finishVoice(success?'Teks masuk ke kolom '+voiceFieldLabel(voiceTargetField)+'. Siap diedit.':'Rekaman selesai tanpa teks yang cocok. Coba lagi atau isi kolom manual.', !success);
     }, function(err){
       finishVoice(err, true); toast(err,'error');
     });
-  });
-  if(voiceStop) voiceStop.addEventListener('click', function(){ if(voiceRecording){ setVoiceStatus('Menyelesaikan rekaman…', false); voiceService.stop(); } });
-  if(voiceApply) voiceApply.addEventListener('click', function(){
-    var txt=(voiceTranscript.value||'').trim();
-    if(!txt){ toast('Belum ada transkrip untuk diterapkan.', 'error'); return; }
-    var field=getActiveField();
-    if(!field){ setVoiceStatus('Pilih Field Aktif sebelum menerapkan transkrip.', true); return; }
-    if(field!==voiceTargetField) voiceTargetField=field;
-    writeVoiceText(txt);
-    setVoiceStatus('Transkrip diterapkan. Field tetap bisa diedit secara manual.', false);
-    toast('Transkrip dimasukkan ke field '+field.name+'.', 'success');
-  });
-  function setFieldByNames(names,val){ for(var i=0;i<names.length;i++){ var el=dynamicFields.querySelector('[data-dynamic][name="'+names[i]+'"]'); if(el){ el.value=val; state.formData[names[i]]=val; persistState(); return true; } } return false; }
-
+  }
   // OCR
   var ocrFile=document.getElementById('ocrFile'), ocrPreview=document.getElementById('ocrPreview'), ocrScanBtn=document.getElementById('ocrScanBtn'), ocrStatus=document.getElementById('ocrStatus'), ocrResult=document.getElementById('ocrResult');
   if(ocrFile) ocrFile.addEventListener('change', function(){ var f=ocrFile.files[0]; if(!f){ ocrPreview.innerHTML='Belum ada gambar.'; return; } var url=URL.createObjectURL(f); ocrPreview.innerHTML='<img src="'+url+'" alt="Pratinjau dokumen" style="max-width:100%;max-height:180px;border-radius:8px;">'; });

@@ -52,9 +52,10 @@
 
         <div class="form-mode-toggle" role="tablist" aria-label="Mode input">
           <button type="button" class="active" data-input-tab="manual">Form Manual</button>
-          <button type="button" data-input-tab="voice">Suara (Voice-to-Text)</button>
           <button type="button" data-input-tab="ocr">Scan OCR</button>
         </div>
+
+        <span id="voiceStatus" class="voice-status" role="status" aria-live="polite" hidden></span>
 
         <form id="letterGeneratorForm" class="generator-form" novalidate>
           <input type="hidden" id="templateId" name="template_id" value="{{ $selectedTemplateId ?: ($templates->first()->id ?? '') }}">
@@ -62,22 +63,6 @@
 
           <div class="form-row">
             <div class="form-field"><label for="toneStyle">Gaya Bahasa</label><select id="toneStyle" name="tone_style"><option value="formal">Formal</option><option value="modern">Modern</option><option value="inggris">Bahasa Inggris</option></select></div>
-            <div class="form-field"><label for="activeFieldSelect">Kolom Tujuan Suara / OCR</label><select id="activeFieldSelect"><option value="">Otomatis: kolom terakhir / kolom pertama</option></select></div>
-          </div>
-
-          <div class="input-tab-panel" data-panel="voice" hidden>
-            <div class="assistant-box">
-              <strong>Voice-to-Text Inklusif</strong>
-              <p class="muted">Tekan Rekam, ucapkan data dengan jelas. Contoh: "Nama saya Budi Santoso, alamat Perumahan Taman Baloi, RT 003 RW 005, Batam."</p>
-              <div class="preview-actions" style="margin-top:10px;">
-                <button type="button" class="btn btn-gold btn-sm" id="voiceStartBtn">Mulai Merekam</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="voiceStopBtn" disabled>Selesai Merekam</button>
-                <span class="badge" id="voiceStatus" role="status" aria-live="polite">Siap merekam</span>
-              </div>
-              <p class="voice-help">Hasil suara otomatis mengganti isi kolom tujuan di atas. Target mengikuti kolom terakhir yang Anda klik/fokus; jika belum ada, sistem memilih kolom isi atau kolom teks pertama. Pastikan izin mikrofon aktif; fitur ini memerlukan koneksi HTTPS.</p>
-              <div class="form-field" style="margin-top:10px;"><label for="voiceTranscript">Hasil Transkrip (dapat diedit)</label><textarea id="voiceTranscript" rows="4" placeholder="Transkrip suara akan tampil di sini..."></textarea></div>
-              <button type="button" class="btn btn-espresso btn-sm" id="voiceApplyBtn">Terapkan Transkrip yang Diedit</button>
-            </div>
           </div>
 
           <div class="input-tab-panel" data-panel="ocr" hidden>
