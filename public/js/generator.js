@@ -31,7 +31,6 @@
     payment: null,
     pollTimer: null,
     activeInputTab: 'manual',
-    voiceTranscript: '',
     isAuthenticated: !!cfg.isAuthenticated
   };
 
@@ -110,6 +109,7 @@
 
   function selectTemplate(id, opts){
     opts=opts||{}; state.templateId=String(id); templateIdInput.value=state.templateId;
+    if(voiceRecording) stopVoiceRecording('Rekaman dihentikan karena template surat berubah.');
     templateButtons.forEach(function(b){ b.classList.toggle('selected', String(b.getAttribute('data-template-id'))===String(id)); });
     if(!opts.keepData) { /* keep formData by default as requested */ }
     renderDynamicFields(); persistState();
@@ -145,9 +145,11 @@
     });
   });
 
-  // Voice
+  // Voice: target dan buffer sesi hanya dibaca dari ref, tidak pernah digunakan oleh onFocus untuk mengisi teks.
   var voiceStatus=document.getElementById('voiceStatus');
-  var voiceTargetField=null, voiceActiveButton=null, voiceRecording=false, voiceTransferPending=false, voiceLastApplied=false, voiceStatusTimer=null;
+  var voiceTargetFieldRef={current:null}, voiceWriterRef={current:writeVoiceText}, voiceBufferRef={current:''}, voiceAppliedRef={current:false};
+  var voiceActiveButton=null, voiceRecording=false, voiceStatusTimer=null;
+  var voiceMicIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"></path></svg>';
   function setVoiceStatus(message, isError){
     if(!voiceStatus) return;
     if(voiceStatusTimer){ window.clearTimeout(voiceStatusTimer); voiceStatusTimer=null; }
@@ -165,11 +167,18 @@
   function voiceMicForField(field){
     return field?dynamicFields.querySelector('[data-voice-field="'+CSS.escape(field.name)+'"]'):null;
   }
+  function updateVoiceMicButton(button, isRecording, field){
+    if(!button) return;
+    button.classList.toggle('recording', !!isRecording);
+    button.innerHTML=isRecording?'<span aria-hidden="true">■</span>':voiceMicIcon;
+    button.setAttribute('aria-label',(isRecording?'Hentikan rekaman kolom ':'Rekam untuk kolom ')+voiceFieldLabel(field));
+    button.title=(isRecording?'Hentikan rekaman · ':'Rekam · ')+voiceFieldLabel(field);
+  }
   function setVoiceTarget(field, button){
-    if(voiceActiveButton && voiceActiveButton!==button) voiceActiveButton.classList.remove('recording');
-    voiceTargetField=field;
+    if(voiceActiveButton && voiceActiveButton!==button) updateVoiceMicButton(voiceActiveButton,false,voiceTargetFieldRef.current);
+    voiceTargetFieldRef.current=field;
     voiceActiveButton=button||voiceMicForField(field);
-    if(voiceActiveButton) voiceActiveButton.classList.toggle('recording', voiceRecording);
+    updateVoiceMicButton(voiceActiveButton,voiceRecording,field);
   }
   function writeVoiceText(field, text){
     if(!field) return false;
@@ -183,10 +192,7 @@
         var value=String(option.value).toLocaleLowerCase('id-ID').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
         return normalized===label||normalized===value||normalized.endsWith(' '+label)||normalized.endsWith(' '+value);
       });
-      if(!match){
-        setVoiceStatus('Ucapan tidak cocok dengan pilihan kolom '+voiceFieldLabel(field)+'. Ucapkan salah satu opsi.', true);
-        return false;
-      }
+      if(!match){ setVoiceStatus('Ucapan tidak cocok dengan pilihan kolom '+voiceFieldLabel(field)+'.', true); return false; }
       field.value=match.value;
     } else field.value=spoken;
     state.formData[field.name]=field.value;
@@ -198,35 +204,38 @@
   function handleVoiceTargetInteraction(field){
     if(!field) return;
     lastFocusedFormField=field;
-    if(voiceRecording && field!==voiceTargetField){
-      setVoiceTarget(field, voiceMicForField(field));
-      var movedDuringRecording=!state.voiceTranscript||writeVoiceText(field,state.voiceTranscript);
-      voiceTransferPending=!!state.voiceTranscript&&movedDuringRecording;
-      if(movedDuringRecording) setVoiceStatus('Merekam · '+voiceFieldLabel(field), false);
-    } else if(!voiceRecording && voiceTransferPending && state.voiceTranscript && field!==voiceTargetField){
-      setVoiceTarget(field, voiceMicForField(field));
-      if(writeVoiceText(field,state.voiceTranscript)){
-        voiceTransferPending=false;
-        setVoiceStatus('Transkrip dipindahkan ke kolom '+voiceFieldLabel(field)+'.', false);
-        if(voiceStatusTimer) window.clearTimeout(voiceStatusTimer);
-        voiceStatusTimer=window.setTimeout(function(){ voiceStatus.hidden=true; }, 3000);
-      }
+    if(voiceTargetFieldRef.current===field) return;
+    setVoiceTarget(field, voiceMicForField(field));
+    if(voiceRecording){
+      voiceBufferRef.current='';
+      voiceAppliedRef.current=false;
+      if(voiceService.resetBuffer) voiceService.resetBuffer();
+      setVoiceStatus('Merekam · '+voiceFieldLabel(field), false);
     }
   }
   function finishVoice(message, isError){
     voiceRecording=false;
-    if(voiceActiveButton){ voiceActiveButton.classList.remove('recording'); voiceActiveButton.setAttribute('aria-label','Rekam untuk kolom '+voiceFieldLabel(voiceTargetField)); }
+    voiceBufferRef.current='';
+    voiceAppliedRef.current=false;
+    updateVoiceMicButton(voiceActiveButton,false,voiceTargetFieldRef.current);
     setVoiceStatus(message, isError);
     if(!isError){ voiceStatusTimer=window.setTimeout(function(){ voiceStatus.hidden=true; }, 3000); }
+  }
+  function stopVoiceRecording(message){
+    if(!voiceRecording) return;
+    voiceRecording=false;
+    voiceService.stop();
+    finishVoice(message||'Rekaman dihentikan.', false);
   }
   function startVoiceForField(field, button){
     if(!field){ setVoiceStatus('Kolom ini tidak tersedia untuk perekaman.', true); return; }
     if(voiceRecording){
-      if(field===voiceTargetField && button===voiceActiveButton){ setVoiceStatus('Menghentikan rekaman…', false); voiceService.stop(); return; }
+      if(field===voiceTargetFieldRef.current && button===voiceActiveButton){ stopVoiceRecording('Rekaman dihentikan.'); return; }
       setVoiceTarget(field,button);
-      var movedDuringRecording=!state.voiceTranscript||writeVoiceText(field,state.voiceTranscript);
-      voiceTransferPending=!!state.voiceTranscript&&movedDuringRecording;
-      if(movedDuringRecording) setVoiceStatus('Merekam · '+voiceFieldLabel(field), false);
+      voiceBufferRef.current='';
+      voiceAppliedRef.current=false;
+      if(voiceService.resetBuffer) voiceService.resetBuffer();
+      setVoiceStatus('Merekam · '+voiceFieldLabel(field), false);
       return;
     }
     if(!voiceService.isSupported()){
@@ -234,23 +243,28 @@
       setVoiceTarget(field,button); setVoiceStatus(unsupported, true); toast(unsupported, 'error'); return;
     }
     setVoiceTarget(field,button);
-    state.voiceTranscript='';
-    voiceTransferPending=false;
-    voiceLastApplied=false;
+    voiceBufferRef.current='';
+    voiceAppliedRef.current=false;
     voiceRecording=true;
-    if(voiceActiveButton){ voiceActiveButton.classList.add('recording'); voiceActiveButton.setAttribute('aria-label','Selesai merekam kolom '+voiceFieldLabel(field)); }
+    updateVoiceMicButton(voiceActiveButton,true,field);
     setVoiceStatus('Merekam · '+voiceFieldLabel(field), false);
     voiceService.start(function(text){
-      state.voiceTranscript=text;
-      voiceTransferPending=!!text;
-      voiceLastApplied=writeVoiceText(voiceTargetField,text);
-      if(voiceLastApplied) setVoiceStatus('Merekam · '+voiceFieldLabel(voiceTargetField), false);
+      if(!voiceRecording) return;
+      var activeField=voiceTargetFieldRef.current;
+      if(!activeField) return;
+      voiceBufferRef.current=text;
+      voiceAppliedRef.current=voiceWriterRef.current(activeField,text);
+      if(voiceAppliedRef.current) setVoiceStatus('Merekam · '+voiceFieldLabel(activeField), false);
     }, function(final){
-      if(final){ state.voiceTranscript=final; voiceLastApplied=writeVoiceText(voiceTargetField,final); voiceTransferPending=voiceLastApplied; }
-      var success=!!state.voiceTranscript && voiceLastApplied;
-      finishVoice(success?'Teks masuk ke kolom '+voiceFieldLabel(voiceTargetField)+'. Siap diedit.':'Rekaman selesai tanpa teks yang cocok. Coba lagi atau isi kolom manual.', !success);
+      if(!voiceRecording) return;
+      var activeField=voiceTargetFieldRef.current;
+      if(final && activeField){ voiceBufferRef.current=final; voiceAppliedRef.current=voiceWriterRef.current(activeField,final); }
+      var success=!!voiceBufferRef.current&&voiceAppliedRef.current;
+      finishVoice(success?'Teks masuk ke kolom '+voiceFieldLabel(activeField)+'. Siap diedit.':'Rekaman selesai tanpa teks. Coba lagi atau isi kolom manual.', !success);
     }, function(err){
-      finishVoice(err, true); toast(err,'error');
+      voiceService.stop();
+      finishVoice(err, true);
+      toast(err,'error');
     });
   }
   // OCR
