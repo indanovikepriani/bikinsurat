@@ -42,7 +42,7 @@ class SuratKilatTest extends TestCase
     {
         $template = TemplateSurat::where('nama_surat', 'Surat Lamaran Kerja')->firstOrFail();
 
-        $response = $this->postJson('/api/generate-letter', [
+        $response = $this->postJson(route('api.letter.generate'), [
             'template_id' => $template->id,
             'tone_style' => 'formal',
             'mode' => 'manual',
@@ -78,7 +78,7 @@ class SuratKilatTest extends TestCase
         config(['services.gemini.key' => null]);
         $template = TemplateSurat::where('nama_surat', 'Surat Keterangan Domisili Batam')->firstOrFail();
 
-        $response = $this->postJson('/api/generate-letter', [
+        $response = $this->postJson(route('api.letter.generate'), [
             'template_id' => $template->id,
             'tone_style' => 'formal',
             'mode' => 'ai',
@@ -109,7 +109,7 @@ class SuratKilatTest extends TestCase
         $user = User::factory()->create(['role' => 'user']);
         $template = TemplateSurat::where('nama_surat', 'Surat Lamaran Kerja')->firstOrFail();
 
-        $response = $this->actingAs($user)->postJson('/api/generate-letter', [
+        $response = $this->actingAs($user)->postJson(route('api.letter.generate'), [
             'template_id' => $template->id,
             'tone_style' => 'modern',
             'mode' => 'manual',
@@ -163,7 +163,7 @@ class SuratKilatTest extends TestCase
 
         $template = TemplateSurat::where('nama_surat', 'Surat Lamaran Kerja')->firstOrFail();
 
-        $response = $this->postJson('/api/generate-letter', [
+        $response = $this->postJson(route('api.letter.generate'), [
             'template_id' => $template->id,
             'tone_style' => 'formal',
             'mode' => 'ai',
@@ -200,7 +200,7 @@ class SuratKilatTest extends TestCase
     {
         $template = TemplateSurat::where('nama_surat', 'Surat Keterangan Domisili')->firstOrFail();
 
-        $response = $this->postJson('/api/generate-letter', [
+        $response = $this->postJson(route('api.letter.generate'), [
             'template_id' => $template->id,
             'mode' => 'manual',
             'tone' => 'formal',
@@ -225,7 +225,7 @@ class SuratKilatTest extends TestCase
 
     public function test_qris_payment_can_be_simulated_until_paid(): void
     {
-        $response = $this->postJson('/api/payment/qris', [
+        $response = $this->postJson(route('api.payment.qris'), [
             'amount' => 2000,
             'letter_title' => 'Surat Lamaran Kerja',
             'letter_id' => 'local-test-letter',

@@ -22,7 +22,7 @@ Route::get('/daftar', [AuthController::class, 'showRegister'])->name('register')
 Route::post('/daftar', [AuthController::class, 'register'])->name('register.store');
 Route::post('/keluar', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
 
-Route::prefix('api')->group(function () {
+Route::prefix('layanan')->group(function () {
     Route::get('/templates', [LetterController::class, 'templates'])->name('api.templates');
     Route::post('/generate-letter', [LetterController::class, 'generate'])->name('api.letter.generate');
     Route::delete('/letters/{letter}', [LetterController::class, 'destroyLetter'])->middleware('auth')->name('api.letters.destroy');
