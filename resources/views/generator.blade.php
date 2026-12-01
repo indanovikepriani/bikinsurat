@@ -175,6 +175,7 @@ $draftLetterData = $draftLetter ? [
 @endphp
 
 @push('scripts')
+@vite('resources/js/tesseract.js')
 <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>

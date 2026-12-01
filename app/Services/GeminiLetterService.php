@@ -107,6 +107,125 @@ class GeminiLetterService
         return null;
     }
 
+    public function extractFormFields(string $text, array $fields): array
+    {
+        $fieldMap = [];
+        foreach ($fields as $field) {
+            if (! is_array($field) || empty($field['name'])) continue;
+            $fieldMap[(string) $field['name']] = $field;
+        }
+
+        if ($this->isConfigured() && $fieldMap !== []) {
+            try {
+                $properties = [];
+                foreach ($fieldMap as $name => $field) {
+                    $description = (string) ($field['label'] ?? $name);
+                    $options = collect($field['options'] ?? [])->pluck('label')->filter()->values()->all();
+                    if ($options !== []) $description .= '. Pilihan yang tersedia: '.implode(', ', $options);
+                    $properties[$name] = ['type' => 'STRING', 'description' => $description];
+                }
+
+                $model = config('services.gemini.model', 'gemini-2.5-flash');
+                $endpoint = rtrim((string) config('services.gemini.endpoint'), '/').'/'.$model.':generateContent';
+                $prompt = "Ekstrak data dari hasil OCR dokumen berikut ke field form yang diberikan. Gunakan hanya informasi yang benar-benar tertulis; jangan menebak atau mengarang. Isi string kosong bila data tidak ditemukan. Untuk field pilihan, keluarkan salah satu nilai/label yang tersedia. Kembalikan JSON saja dengan key yang sama persis.\n\nField: ".json_encode($properties, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)."\n\nTeks OCR:\n".Str::limit($text, 18000);
+                $response = Http::timeout(25)
+                    ->acceptJson()
+                    ->withQueryParameters(['key' => config('services.gemini.key')])
+                    ->post($endpoint, [
+                        'contents' => [['parts' => [['text' => $prompt]]]],
+                        'generationConfig' => [
+                            'temperature' => 0,
+                            'maxOutputTokens' => 2048,
+                            'responseMimeType' => 'application/json',
+                            'responseSchema' => ['type' => 'OBJECT', 'properties' => $properties],
+                        ],
+                    ]);
+
+                if ($response->successful()) {
+                    $output = data_get($response->json(), 'candidates.0.content.parts.0.text');
+                    $decoded = is_string($output) ? json_decode($output, true) : null;
+                    if (! is_array($decoded) && is_string($output) && preg_match('/\{.*\}/s', $output, $match)) {
+                        $decoded = json_decode($match[0], true);
+                    }
+                    if (is_array($decoded)) {
+                        $result = [];
+                        foreach ($fieldMap as $name => $field) {
+                            $value = $decoded[$name] ?? null;
+                            if (! is_string($value) || trim($value) === '') continue;
+                            $value = trim($value);
+                            if (($field['type'] ?? '') === 'select') {
+                                $options = $field['options'] ?? [];
+                                $option = collect($options)->first(fn ($item) => is_array($item)
+                                    && (strcasecmp((string) ($item['value'] ?? ''), $value) === 0
+                                        || strcasecmp((string) ($item['label'] ?? ''), $value) === 0));
+                                if ($option) $value = (string) ($option['value'] ?? '');
+                                elseif ($options !== []) continue;
+                            }
+                            if ($value !== '') $result[$name] = $value;
+                        }
+                        if ($result !== []) return ['fields' => $result, 'engine' => 'gemini'];
+                    }
+                }
+
+                SystemErrorLog::record('warning', 'Gemini tidak menghasilkan pemetaan field OCR yang valid.', 'gemini', [
+                    'status' => $response->status(),
+                    'body' => Str::limit((string) $response->body(), 1000),
+                ]);
+            } catch (\Throwable $error) {
+                SystemErrorLog::record('warning', 'Ekstraksi Gemini OCR gagal; fallback regex digunakan: '.$error->getMessage(), 'gemini');
+            }
+        }
+
+        return ['fields' => $this->fallbackOcrFields($text, $fieldMap), 'engine' => 'regex-fallback'];
+    }
+
+    private function fallbackOcrFields(string $text, array $fields): array
+    {
+        $text = str_replace("\r", '', $text);
+        $line = static function (string $pattern) use ($text): string {
+            return preg_match($pattern, $text, $match) ? trim(preg_replace('/\s{2,}/', ' ', $match[1])) : '';
+        };
+        $nik = $line('/\b(?:NIK|Nomor\s+Induk\s+Kependudukan)\s*[:\-]?\s*(\d{16})\b/i');
+        if ($nik === '' && preg_match('/\b\d{16}\b/', $text, $match)) $nik = $match[0];
+        $name = $line('/\bNama(?:\s+Lengkap)?\s*[:\-]\s*([^\n]+)/i');
+        $address = $line('/\bAlamat\s*[:\-]\s*([^\n]+)/i');
+        $job = $line('/\bPekerjaan\s*[:\-]\s*([^\n]+)/i');
+        $gender = $line('/\bJenis\s+Kelamin\s*[:\-]\s*(Laki[\s-]*laki|Perempuan|L|P)\b/i');
+        $birth = $line('/\b(?:Tempat\s*\/\s*Tanggal\s+Lahir|Tempat\s*\/\s*Tgl\.?\s*Lahir|Tempat,?\s*Tanggal\s+Lahir|TTL)\s*[:\-]?\s*([^\n]+)/i');
+        $birthParts = array_values(array_filter(array_map('trim', preg_split('/[,;]+/', $birth) ?: [])));
+        $birthPlace = $line('/\bTempat\s+Lahir\s*[:\-]\s*([^\n]+)/i') ?: ($birthParts[0] ?? '');
+        $birthDate = $line('/\bTanggal\s+Lahir\s*[:\-]\s*([^\n]+)/i') ?: ($birthParts[1] ?? '');
+        if (preg_match('/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})\b/', $birthDate, $match)) {
+            $birthDate = sprintf('%04d-%02d-%02d', (int) $match[3], (int) $match[2], (int) $match[1]);
+        }
+        $sampleLetter = preg_match('/(?:perihal\s*:|kepada\s+yth|dengan\s+ini|mengajukan|surat\s+keterangan)/i', $text) === 1;
+        $result = [];
+
+        foreach ($fields as $nameKey => $field) {
+            $key = Str::lower(Str::ascii($nameKey.' '.($field['label'] ?? '')));
+            $value = '';
+            if (preg_match('/\bnik\b|nomor induk kependudukan/', $key)) $value = $nik;
+            elseif (preg_match('/jenis.?kelamin|gender/', $key)) $value = $gender;
+            elseif (preg_match('/tempat.*(?:tanggal|tgl).*lahir|(^|\s)ttl($|\s)/', $key)) $value = trim($birthPlace.($birthDate !== '' ? ', '.$birthDate : ''));
+            elseif (preg_match('/tempat.?lahir/', $key)) $value = $birthPlace;
+            elseif (preg_match('/tanggal.?lahir|tgl.?lahir/', $key)) $value = $birthDate;
+            elseif (preg_match('/alamat|address/', $key) && ! preg_match('/usaha|instansi|perusahaan|kantor/', $key)) $value = $address;
+            elseif (preg_match('/pekerjaan|profesi|occupation/', $key)) $value = $job;
+            elseif (preg_match('/nama|name/', $key) && ! preg_match('/instansi|perusahaan|usaha|organisasi|surat|jabatan/', $key)) $value = $name;
+            elseif ($sampleLetter && preg_match('/keperluan|isi(?:_surat)?|catatan|deskripsi|maksud/', $key)) $value = trim($text);
+
+            if ($value !== '' && ($field['type'] ?? '') === 'select' && ! empty($field['options'])) {
+                $option = collect($field['options'])->first(fn ($item) => is_array($item)
+                    && (strcasecmp((string) ($item['label'] ?? ''), $value) === 0
+                        || strcasecmp((string) ($item['value'] ?? ''), $value) === 0));
+                $value = $option ? (string) ($option['value'] ?? '') : '';
+            }
+            if ($value !== '') $result[$nameKey] = $value;
+        }
+
+        return $result;
+    }
+
     private function normalizeStructured(array $d): ?array
     {
         $sections = [];

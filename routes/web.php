@@ -25,6 +25,7 @@ Route::post('/keluar', [AuthController::class, 'logout'])->middleware('auth')->n
 Route::prefix('layanan')->group(function () {
     Route::get('/templates', [LetterController::class, 'templates'])->name('api.templates');
     Route::post('/generate-letter', [LetterController::class, 'generate'])->name('api.letter.generate');
+    Route::post('/extract-document-fields', [LetterController::class, 'extractDocumentFields'])->name('api.letter.extract-fields');
     Route::delete('/letters/{letter}', [LetterController::class, 'destroyLetter'])->middleware('auth')->name('api.letters.destroy');
     Route::post('/payment/qris', [PaymentController::class, 'createQris'])->name('api.payment.qris');
     Route::get('/payment/{orderId}/status', [PaymentController::class, 'status'])->name('api.payment.status');

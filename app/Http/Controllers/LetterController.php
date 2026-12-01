@@ -114,6 +114,28 @@ class LetterController extends Controller
         return response()->json(['templates'=>$templates,'popular'=>$popular]);
     }
 
+    public function extractDocumentFields(Request $request, GeminiLetterService $gemini): JsonResponse
+    {
+        $validated = $request->validate([
+            'raw_text' => ['required', 'string', 'max:20000'],
+            'fields' => ['required', 'array', 'min:1', 'max:80'],
+            'fields.*.name' => ['required', 'string', 'max:100', 'regex:/^[a-zA-Z0-9_]+$/'],
+            'fields.*.label' => ['nullable', 'string', 'max:160'],
+            'fields.*.type' => ['nullable', 'string', Rule::in(['text', 'textarea', 'select', 'email', 'date', 'number'])],
+            'fields.*.options' => ['sometimes', 'array', 'max:50'],
+            'fields.*.options.*.value' => ['nullable', 'string', 'max:160'],
+            'fields.*.options.*.label' => ['nullable', 'string', 'max:160'],
+        ]);
+
+        $extraction = $gemini->extractFormFields($validated['raw_text'], $validated['fields']);
+
+        return response()->json([
+            'success' => true,
+            'fields' => $extraction['fields'] ?? [],
+            'engine' => $extraction['engine'] ?? 'regex-fallback',
+        ]);
+    }
+
     public function generate(Request $request, GeminiLetterService $gemini): JsonResponse
     {
         $template = TemplateSurat::query()->findOrFail($request->input('template_id'));

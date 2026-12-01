@@ -255,15 +255,77 @@
   }
   // OCR
   var ocrFile=document.getElementById('ocrFile'), ocrPreview=document.getElementById('ocrPreview'), ocrScanBtn=document.getElementById('ocrScanBtn'), ocrStatus=document.getElementById('ocrStatus'), ocrResult=document.getElementById('ocrResult');
-  if(ocrFile) ocrFile.addEventListener('change', function(){ var f=ocrFile.files[0]; if(!f){ ocrPreview.innerHTML='Belum ada gambar.'; return; } var url=URL.createObjectURL(f); ocrPreview.innerHTML='<img src="'+url+'" alt="Pratinjau dokumen" style="max-width:100%;max-height:180px;border-radius:8px;">'; });
+  var ocrPreviewUrl=null, lastOcrApplied={};
+  function validOcrImage(file){ return !!file && ((file.type||'').startsWith('image/') || (!file.type && /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i.test(file.name||''))); }
+  function getOcrFieldDefinitions(){
+    return [].slice.call(dynamicFields.querySelectorAll('[data-dynamic]')).map(function(el){
+      var label=form.querySelector('label[for="'+CSS.escape(el.id)+'"]');
+      return {name:el.name,label:label?label.textContent.replace(/\s*\(opsional\)/i,'').replace(/\s*\*/g,'').trim():el.name,type:el.tagName==='TEXTAREA'?'textarea':el.tagName==='SELECT'?'select':el.type||'text',options:el.tagName==='SELECT'?[].slice.call(el.options).filter(function(option){return option.value!=='';}).map(function(option){return {value:option.value,label:option.textContent.trim()};}):[]};
+    });
+  }
+  function applyOcrFields(values){
+    var applied=[];
+    Object.keys(lastOcrApplied).forEach(function(name){
+      var previous=lastOcrApplied[name];
+      var field=[].slice.call(dynamicFields.querySelectorAll('[data-dynamic]')).find(function(el){return el.name===name;});
+      if(field && field.value===previous){ field.value=''; field.dispatchEvent(new Event('input',{bubbles:true})); field.dispatchEvent(new Event('change',{bubbles:true})); }
+    });
+    lastOcrApplied={};
+    Object.keys(values||{}).forEach(function(name){
+      var field=[].slice.call(dynamicFields.querySelectorAll('[data-dynamic]')).find(function(el){return el.name===name;});
+      var value=String(values[name]||'').trim();
+      if(!field || !value) return;
+      if(field.tagName==='SELECT'){
+        var option=[].slice.call(field.options).find(function(item){return item.value===value||item.textContent.trim().toLowerCase()===value.toLowerCase();});
+        if(!option) return;
+        value=option.value;
+      }
+      field.value=value;
+      state.formData[field.name]=value;
+      lastOcrApplied[field.name]=value;
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+      field.dispatchEvent(new Event('change',{bubbles:true}));
+      var label=form.querySelector('label[for="'+CSS.escape(field.id)+'"]');
+      applied.push(label?label.textContent.replace(/\s*\(opsional\)/i,'').replace(/\s*\*/g,'').trim():field.name);
+    });
+    persistState();
+    return applied;
+  }
+  if(ocrFile) ocrFile.addEventListener('change', function(){
+    var file=ocrFile.files[0];
+    if(ocrPreviewUrl){ URL.revokeObjectURL(ocrPreviewUrl); ocrPreviewUrl=null; }
+    ocrResult.value='';
+    if(!file){ ocrPreview.textContent='Belum ada gambar.'; ocrStatus.textContent='Pilih gambar'; return; }
+    if(!validOcrImage(file)){ ocrPreview.textContent='File bukan gambar yang didukung.'; ocrStatus.textContent='Pilih file gambar yang valid.'; toast('File yang dipilih bukan gambar. Unggah foto JPG, PNG, atau format gambar lain.', 'error'); return; }
+    ocrPreviewUrl=URL.createObjectURL(file);
+    ocrPreview.innerHTML='<img src="'+ocrPreviewUrl+'" alt="Pratinjau dokumen" style="max-width:100%;max-height:220px;border-radius:8px;">';
+    ocrStatus.textContent='Gambar siap dipindai';
+  });
   if(ocrScanBtn) ocrScanBtn.addEventListener('click', async function(){
-    var f=ocrFile.files[0]; if(!f){ toast('Pilih gambar dokumen terlebih dahulu.', 'error'); return; }
-    ocrStatus.textContent='Memproses...'; ocrScanBtn.disabled=true;
-    try{ var res=await ocrService.scan(f); ocrStatus.textContent='Selesai ('+Math.round((res.confidence||0)*100)+'%)'; ocrResult.value=res.raw+'\n'+JSON.stringify(res.fields,null,2);
-      var applied=[]; Object.keys(res.fields||{}).forEach(function(k){ var el=dynamicFields.querySelector('[data-dynamic][name="'+k+'"]'); if(el && res.fields[k]){ el.value=res.fields[k]; state.formData[k]=String(res.fields[k]); applied.push(k); } });
-      persistState(); toast(applied.length?('OCR mengisi field: '+applied.join(', ')):'OCR selesai, namun tidak ada field yang cocok otomatis. Silakan salin manual.', applied.length?'success':'info');
-    }catch(e){ ocrStatus.textContent='Gagal'; toast(e.message||'OCR gagal.', 'error'); }
-    finally{ ocrScanBtn.disabled=false; }
+    var file=ocrFile.files[0];
+    if(!file){ ocrStatus.textContent='Pilih gambar terlebih dahulu.'; toast('Pilih gambar dokumen terlebih dahulu.', 'error'); return; }
+    if(!validOcrImage(file)){ ocrStatus.textContent='File bukan gambar yang didukung.'; toast('File yang dipilih bukan gambar. Unggah foto JPG, PNG, atau format gambar lain.', 'error'); return; }
+    ocrScanBtn.disabled=true;
+    ocrFile.disabled=true;
+    ocrStatus.textContent='Memindai 0%';
+    try{
+      var recognized=await ocrService.scan(file,function(percent,stage){ ocrStatus.textContent='Memindai '+percent+'%'+(stage==='recognizing text'?' · Membaca teks':''); });
+      if(!recognized.raw) throw new Error('Teks tidak ditemukan. Gunakan foto yang lebih terang, jelas, dan tidak terpotong.');
+      ocrResult.value=recognized.raw;
+      ocrStatus.textContent='Mengekstrak data form…';
+      var extracted=await ocrService.extract(recognized.raw,getOcrFieldDefinitions());
+      var applied=applyOcrFields(extracted.fields||{});
+      if(applied.length){
+        ocrStatus.textContent='Selesai · '+applied.length+' kolom terisi';
+        toast('OCR mengisi kolom: '+applied.join(', ')+'. Anda dapat mengeditnya sebelum menyusun surat.','success');
+      } else {
+        ocrStatus.textContent='Teks terbaca, tetapi tidak ada data form yang cocok.';
+        toast('Teks terbaca, tetapi data tidak cocok dengan kolom form aktif. Silakan isi manual.','info');
+      }
+    }catch(error){
+      ocrStatus.textContent=error.message||'Gambar gagal dipindai. Coba lagi dengan foto yang lebih jelas.';
+      toast(ocrStatus.textContent,'error');
+    }finally{ ocrScanBtn.disabled=false; ocrFile.disabled=false; }
   });
 
   function renderPreview(letter){
